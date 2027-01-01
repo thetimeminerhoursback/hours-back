@@ -1,0 +1,363 @@
+{
+ "name": "Hours Back 01 - Monday report",
+ "nodes": [
+  {
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "cronExpression",
+       "expression": "0 7 * * 1"
+      }
+     ]
+    }
+   },
+   "name": "Every Monday 7am",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    0,
+    0
+   ]
+  },
+  {
+   "parameters": {},
+   "name": "Run now (test)",
+   "type": "n8n-nodes-base.manualTrigger",
+   "typeVersion": 1,
+   "position": [
+    0,
+    200
+   ]
+  },
+  {
+   "parameters": {
+    "assignments": {
+     "assignments": [
+      {
+       "id": "a1",
+       "name": "reportDate",
+       "value": "2026-12-21",
+       "type": "string"
+      },
+      {
+       "id": "a2",
+       "name": "folder",
+       "value": "/home/node/.n8n-files/monday-report",
+       "type": "string"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "name": "Report settings",
+   "type": "n8n-nodes-base.set",
+   "typeVersion": 3.4,
+   "position": [
+    220,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "fileSelector": "={{ $json.folder }}/in/online_orders.csv",
+    "options": {}
+   },
+   "name": "Read online orders",
+   "type": "n8n-nodes-base.readWriteFile",
+   "typeVersion": 1,
+   "position": [
+    440,
+    -100
+   ]
+  },
+  {
+   "parameters": {
+    "fileSelector": "={{ $json.folder }}/in/cafe_pos_daily.csv",
+    "options": {}
+   },
+   "name": "Read cafe POS",
+   "type": "n8n-nodes-base.readWriteFile",
+   "typeVersion": 1,
+   "position": [
+    440,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "fileSelector": "={{ $json.folder }}/in/wholesale_invoices.csv",
+    "options": {}
+   },
+   "name": "Read wholesale",
+   "type": "n8n-nodes-base.readWriteFile",
+   "typeVersion": 1,
+   "position": [
+    440,
+    300
+   ]
+  },
+  {
+   "parameters": {
+    "options": {}
+   },
+   "name": "Rows: online",
+   "type": "n8n-nodes-base.extractFromFile",
+   "typeVersion": 1,
+   "position": [
+    660,
+    -100
+   ]
+  },
+  {
+   "parameters": {
+    "options": {}
+   },
+   "name": "Rows: cafe",
+   "type": "n8n-nodes-base.extractFromFile",
+   "typeVersion": 1,
+   "position": [
+    660,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "options": {}
+   },
+   "name": "Rows: wholesale",
+   "type": "n8n-nodes-base.extractFromFile",
+   "typeVersion": 1,
+   "position": [
+    660,
+    300
+   ]
+  },
+  {
+   "parameters": {
+    "numberInputs": 3
+   },
+   "name": "All rows",
+   "type": "n8n-nodes-base.merge",
+   "typeVersion": 3,
+   "position": [
+    880,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "const settings = $('Report settings').first().json;\n// Build the Monday at local midnight, same as the parsed rows, so the week edges\n// don't shift by the server's time zone (Dubai is UTC+4).\nconst [y, m, d] = settings.reportDate.split('-').map(Number);\nconst monday = new Date(y, m - 1, d);\nconst lastWeekStart = new Date(monday); lastWeekStart.setDate(monday.getDate() - 7);\nconst prevWeekStart = new Date(monday); prevWeekStart.setDate(monday.getDate() - 14);\n\nconst totals = {\n  online: { last: 0, prev: 0 },\n  cafe: { last: 0, prev: 0 },\n  wholesale: { last: 0, prev: 0 },\n};\n\n// Exports disagree: online uses ISO dates, cafe and wholesale use DD/MM/YYYY,\n// and wholesale amounts carry thousands commas.\nconst dmy = s => { const [d, m, y] = s.split('/').map(Number); return new Date(y, m - 1, d); };\nconst num = s => Number(String(s).replace(/,/g, ''));\n\nfor (const item of $input.all()) {\n  const r = item.json;\n  let channel, date, amount;\n  if (r.order_id) { channel = 'online'; date = new Date(r.created_at); amount = Number(r.total_aed); }\n  else if (r.Covers) { channel = 'cafe'; date = dmy(r.Date); amount = num(r['Net Sales (AED)']); }\n  else { channel = 'wholesale'; date = dmy(r['Invoice Date']); amount = num(r['Amount AED']); }\n\n  if (isNaN(date) || isNaN(amount)) {\n    throw new Error(`Bad row in ${channel}: ${JSON.stringify(r)}`);\n  }\n  if (date >= lastWeekStart && date < monday) totals[channel].last += amount;\n  else if (date >= prevWeekStart && date < lastWeekStart) totals[channel].prev += amount;\n}\n\nconst out = Object.entries(totals).map(([channel, t]) => ({\n  channel,\n  lastWeek: Math.round(t.last),\n  prevWeek: Math.round(t.prev),\n  changePct: t.prev ? Math.round((t.last - t.prev) / t.prev * 1000) / 10 : null,\n}));\nreturn out.map(json => ({ json }));"
+   },
+   "name": "Week on week",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1100,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "const rows = $input.all().map(i => i.json);\nconst fmt = n => n.toLocaleString('en-US');\nconst pct = v => `${v >= 0 ? '+' : ''}${v}%`;\nconst cap = s => s[0].toUpperCase() + s.slice(1);\nconst total = rows.reduce((s, r) => s + r.lastWeek, 0);\nconst prev = rows.reduce((s, r) => s + r.prevWeek, 0);\nconst chg = Math.round((total - prev) / prev * 1000) / 10;\nconst best = [...rows].sort((a, b) => b.changePct - a.changePct)[0];\nconst worst = [...rows].sort((a, b) => a.changePct - b.changePct)[0];\nconst max = Math.max(...rows.map(r => Math.max(r.lastWeek, r.prevWeek)));\nconst bar = (v, c) => `<div style=\"background:${c};height:12px;width:${Math.round(v / max * 300)}px\"></div>`;\n\nconst lines = [\n  `Sales last week: AED ${fmt(total)} (${chg >= 0 ? '+' : ''}${chg}% vs the week before).`,\n  ...rows.map(r => `${cap(r.channel)}: AED ${fmt(r.lastWeek)} (${pct(r.changePct)}).`),\n  `Strongest channel: ${cap(best.channel)} (${pct(best.changePct)}); weakest: ${cap(worst.channel)} (${pct(worst.changePct)}).`,\n];\nconst chart = rows.map(r => `<p>${cap(r.channel)}</p>${bar(r.prevWeek, '#bbb')}${bar(r.lastWeek, '#e8590c')}`).join('');\nconst html = `<h3>Monday report</h3><ul>${lines.map(l => `<li>${l}</li>`).join('')}</ul>${chart}<p style=\"color:#888\">Grey: week before. Orange: last week. Sample data.</p>`;\nreturn [{ json: { subject: `Monday report: AED ${fmt(total)} (${chg >= 0 ? '+' : ''}${chg}%)`, lines, html } }];"
+   },
+   "name": "Write the 5 lines",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1320,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "toText",
+    "sourceProperty": "html",
+    "options": {
+     "fileName": "monday-report.html"
+    }
+   },
+   "name": "Email body to file",
+   "type": "n8n-nodes-base.convertToFile",
+   "typeVersion": 1.1,
+   "position": [
+    1540,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "write",
+    "fileName": "={{ $('Report settings').first().json.folder }}/out/monday-report-{{ $('Report settings').first().json.reportDate }}.html",
+    "options": {}
+   },
+   "name": "Outbox (stands in for Send Email)",
+   "type": "n8n-nodes-base.readWriteFile",
+   "typeVersion": 1,
+   "position": [
+    1760,
+    100
+   ]
+  }
+ ],
+ "connections": {
+  "Every Monday 7am": {
+   "main": [
+    [
+     {
+      "node": "Report settings",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Run now (test)": {
+   "main": [
+    [
+     {
+      "node": "Report settings",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Report settings": {
+   "main": [
+    [
+     {
+      "node": "Read online orders",
+      "type": "main",
+      "index": 0
+     },
+     {
+      "node": "Read cafe POS",
+      "type": "main",
+      "index": 0
+     },
+     {
+      "node": "Read wholesale",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Read online orders": {
+   "main": [
+    [
+     {
+      "node": "Rows: online",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Read cafe POS": {
+   "main": [
+    [
+     {
+      "node": "Rows: cafe",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Read wholesale": {
+   "main": [
+    [
+     {
+      "node": "Rows: wholesale",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Rows: online": {
+   "main": [
+    [
+     {
+      "node": "All rows",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Rows: cafe": {
+   "main": [
+    [
+     {
+      "node": "All rows",
+      "type": "main",
+      "index": 1
+     }
+    ]
+   ]
+  },
+  "Rows: wholesale": {
+   "main": [
+    [
+     {
+      "node": "All rows",
+      "type": "main",
+      "index": 2
+     }
+    ]
+   ]
+  },
+  "All rows": {
+   "main": [
+    [
+     {
+      "node": "Week on week",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Week on week": {
+   "main": [
+    [
+     {
+      "node": "Write the 5 lines",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Write the 5 lines": {
+   "main": [
+    [
+     {
+      "node": "Email body to file",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Email body to file": {
+   "main": [
+    [
+     {
+      "node": "Outbox (stands in for Send Email)",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "timezone": "Asia/Dubai"
+ },
+ "active": false,
+ "id": "hb01monday"
+}

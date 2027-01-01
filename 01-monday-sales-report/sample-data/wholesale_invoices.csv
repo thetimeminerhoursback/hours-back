@@ -1,0 +1,17 @@
+Invoice No,Invoice Date,Customer,Amount AED,Status
+INV-3301,30/11/2026,Harbour Kitchen,"1,832.97",Due
+INV-3302,02/12/2026,Harbour Kitchen,"2,173.04",Paid
+INV-3303,02/12/2026,Studio Brew,"3,765.10",Due
+INV-3304,03/12/2026,Harbour Kitchen,"3,778.70",Paid
+INV-3305,07/12/2026,Desert Bean Co,"2,998.66",Due
+INV-3306,07/12/2026,Harbour Kitchen,"3,667.93",Paid
+INV-3307,09/12/2026,Studio Brew,"1,411.66",Paid
+INV-3308,09/12/2026,Harbour Kitchen,"3,351.79",Paid
+INV-3309,09/12/2026,Desert Bean Co,"2,794.82",Paid
+INV-3310,10/12/2026,The Reading Room,"3,120.41",Paid
+INV-3311,14/12/2026,Desert Bean Co,"3,159.36",Paid
+INV-3312,14/12/2026,The Reading Room,"1,387.86",Due
+INV-3313,14/12/2026,Studio Brew,"2,694.92",Paid
+INV-3314,16/12/2026,Cafe Nine,"1,952.90",Paid
+INV-3315,16/12/2026,The Reading Room,"3,990.00",Paid
+INV-3316,17/12/2026,Harbour Kitchen,"1,715.30",Paid
